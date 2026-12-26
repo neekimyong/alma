@@ -55,6 +55,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -487,6 +489,8 @@ fun NavBar(
      *  centre it sits in the middle of the room between the sides. A plain
      *  `navigationTitle` sits flush after the back button instead. */
     principal: Boolean = false,
+    /** Always after the back button, never in the middle (the chat list's). */
+    titleLeads: Boolean = false,
     /** In a sheet, whose page starts below the status bar and has consumed
      *  its inset: the scroll edge is only as tall as the bar. */
     inSheet: Boolean = false,
@@ -505,6 +509,7 @@ fun NavBar(
                 title = { Box { CompositionLocalProvider(LocalToolbarGlass provides true) { title?.invoke() } } },
                 trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
                 principal = principal,
+                leads = titleLeads,
             )
         }
     }
@@ -583,7 +588,7 @@ private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color):
  * ellipsis before the trailing group).
  */
 @Composable
-private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean) {
+private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean, leads: Boolean) {
     androidx.compose.ui.layout.Layout(
         contents = listOf(leading, title, trailing),
         modifier = Modifier.fillMaxSize(),
@@ -603,7 +608,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         // when too long for it: cut to the room either side leaves, it
         // runs (Discord: Alex). Off-centre only when that room is too
         // narrow to read.
-        val centred = natural <= w - 2 * side || (principal && w - 2 * side >= minOf(natural, 120.dp.roundToPx()))
+        val centred = !leads && (natural <= w - 2 * side || (principal && w - 2 * side >= minOf(natural, 120.dp.roundToPx())))
         val room = if (centred) (w - 2 * side).coerceAtLeast(0) else (w - lw - rw).coerceAtLeast(0)
         // Too little room for even a short title (a narrow phone with a back
         // button and two groups): leave it out rather than squeeze its
@@ -617,7 +622,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
             // title sits flush after the back button (measured: a file
             // preview's name beside its three actions).
             if (t != null) {
-                val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; else -> lw }
+                val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; leads && lw == 0 -> 4.dp.roundToPx(); else -> lw }
                 t.place(x, (h - t.height) / 2)
             }
         }
@@ -694,6 +699,14 @@ fun IosSection(
             T(header, IosFont.headline, Theme.Text.primary, Modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, bottom = SettingsGrid.headerBottom, top = SettingsGrid.headerTop))
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(SettingsGrid.cardRadius)).background(LocalSectionFill.current ?: Theme.Surface.cell), content = content)
+        SectionFoot(footer)
+    }
+}
+
+/** What follows a card: its footer, and the way to the next one. */
+@Composable
+private fun SectionFoot(footer: String?, modifier: Modifier = Modifier) {
+    Column(modifier) {
         if (footer != null) {
             // iOS inherits RootView's foreground (Theme.Text.primary) here, not
             // secondaryLabel; 16pt pitch, and the next header follows closer.
@@ -704,6 +717,23 @@ fun IosSection(
         // Measured in Settings: card to card is 58pt across a header on iOS 26.
         Spacer(Modifier.height(if (footer != null) SettingsGrid.sectionGapAfterFooter else SettingsGrid.sectionGap))
     }
+}
+
+/**
+ * An [IosSection] of any number of rows, as items of a lazy list: only the rows
+ * near the screen are made, each with its piece of the card (postmortem 568).
+ */
+fun <T> LazyListScope.iosSection(rows: List<T>, key: (T) -> String, footer: String? = null, row: @Composable (Int, T) -> Unit) {
+    // A lazy list stops the app at a key it has seen: a second one goes by its place.
+    val seen = HashSet<String>(rows.size * 2)
+    val keys = rows.mapIndexed { i, r -> key(r).takeIf(seen::add) ?: i }
+    itemsIndexed(rows, key = { i, _ -> keys[i] }, contentType = { _, _ -> "row" }) { i, r ->
+        val top = if (i == 0) SettingsGrid.cardRadius else 0.dp
+        val bottom = if (i == rows.lastIndex) SettingsGrid.cardRadius else 0.dp
+        val ends = if (i == 0 || i == rows.lastIndex) Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)) else Modifier
+        Box(Modifier.padding(horizontal = SettingsGrid.pagePadX).fillMaxWidth().then(ends).background(LocalSectionFill.current ?: Theme.Surface.cell)) { row(i, r) }
+    }
+    item(contentType = "foot") { SectionFoot(footer, Modifier.padding(horizontal = SettingsGrid.pagePadX)) }
 }
 
 /**

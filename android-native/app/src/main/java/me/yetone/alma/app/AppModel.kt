@@ -291,6 +291,14 @@ class AppModel {
     var composeLink by mutableStateOf<me.yetone.alma.support.ComposeLink?>(null)
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
+    /** The chat whose composer takes the keyboard as soon as it is there: a
+     *  notification's "Reply" that couldn't take the words itself. */
+    var writeIn by mutableStateOf<WriteIn?>(null)
+
+    class WriteIn(val threadId: String, private val at: Long = android.os.SystemClock.elapsedRealtime()) {
+        val expired: Boolean get() = android.os.SystemClock.elapsedRealtime() - at > 30_000
+    }
+
     /** The model and effort picked for the computer on screen: each
      *  computer has its own providers, so each keeps its own pick. */
     var selectedModel by mutableStateOf<String?>(null); private set
@@ -605,8 +613,9 @@ class AppModel {
 
     /** Tests: talk to [b] as the paired computer, with no pairing or socket. */
     @androidx.annotation.VisibleForTesting
-    internal fun useBackendForTesting(b: Backend, asBackend: Boolean = false) {
+    internal fun useBackendForTesting(b: Backend, asBackend: Boolean = false, live: ThreadSocket? = null) {
         api = AlmaApi(b)
+        if (live != null) socket = live
         // [asBackend]: also as [backend], for what reads the computer
         // through it (an agent's Files).
         if (asBackend) backend = b
@@ -1521,8 +1530,12 @@ class AppModel {
 
     /** Tests and screenshots: a loaded chat list with no computer behind it
      *  (iOS devSeedThreads / devSeedUnseen). */
-    fun devSeedThreads(threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap()) {
+    fun devSeedThreads(
+        threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap(),
+        approvals: List<PendingApproval> = emptyList(),
+    ) {
         this.threads = listed(threads)
+        if (approvals.isNotEmpty()) pendingApprovals = approvals
         this.workspaces = workspaces
         threadsLoaded = true
         status = ConnectionStatus.Online
@@ -1669,6 +1682,25 @@ class AppModel {
     }
     private var backgroundModelEdits = 0
     private var backgroundModelSave: kotlinx.coroutines.Job? = null
+
+    /** Settings → Tool calls and Fold thinking (settings/FoldSettings.kt). */
+    fun setFold(change: me.yetone.alma.chat.FoldChange) {
+        settingsFresh = true
+        settingsFetchSeq++ // an answer asked for before this change would show the old value
+        val computer = pairing?.id
+        val saver = foldSaver?.takeIf { it.first == computer }?.second ?: me.yetone.alma.settings.FoldSettingsSaver(
+            scope, { settings }, { settings = it },
+            save = { c -> (api ?: throw me.yetone.alma.networking.ApiError(0, me.yetone.alma.support.L10n.tr("Not connected"))).setFold(c) },
+            current = { pairing?.id == computer },
+            adopt = { adoptSettings(it) },
+            failed = { e -> foldSettingsError = me.yetone.alma.support.ErrorText.of(e, me.yetone.alma.support.L10n.tr("Not connected")) },
+            refresh = { refreshSettings() },
+        ).also { foldSaver = computer to it }
+        saver.set(change)
+    }
+    private var foldSaver: Pair<String?, me.yetone.alma.settings.FoldSettingsSaver>? = null
+    /** Why the last of those changes wasn't saved, until it was read. */
+    var foldSettingsError by mutableStateOf<String?>(null)
 
     private fun saveUISwitch(key: String, on: Boolean) {
         settingsFresh = true
@@ -2223,7 +2255,7 @@ class AppModel {
     private fun latestActivity(t: ChatThread): Instant = heldActivity[t.id]?.takeIf { it.isAfter(t.updatedAt) } ?: t.updatedAt
 
     /** A tapped notification: show this conversation next. */
-    fun open(threadId: String, mac: String? = null, push: Boolean = false) {
+    fun open(threadId: String, mac: String? = null, push: Boolean = false, write: Boolean = false) {
         var threadId = threadId
         val other = if (mac != null && pairing?.pushKey != mac) pairings.firstOrNull { it.pushKey == mac } else null
         if (other != null) {
@@ -2239,6 +2271,7 @@ class AppModel {
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
+        writeIn = if (write) WriteIn(threadId) else null
     }
 
     /** A finger rests on the row that opens [route] (`design/BeforeTap.kt`):

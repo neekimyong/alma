@@ -105,10 +105,31 @@ final class AppModel {
     /// re-pair never keeps a spinner or an empty list from the old link.
     private(set) var connectionGeneration = 0
 
-    private(set) var settings = AppSettings(nil)
-    private(set) var models: [ModelInfo] = []
+    private(set) var settings = AppSettings(nil) {
+        didSet { if settings.folding != folding { folding = settings.folding } }
+    }
+    /// `settings.folding`, written only when it changes: every row of a chat
+    /// reads it, and the settings are read anew all the time
+    /// (postmortem/331, 371).
+    private(set) var folding = ActivityFolding()
+    private(set) var models: [ModelInfo] = [] {
+        didSet { modelNames = nil }
+    }
+    /// What the composer's model button says for each model, worked out once
+    /// per list: the button is drawn again with every letter typed, and each
+    /// time the whole list was read for its name (postmortem/605).
+    @ObservationIgnored private var modelNames: [String: ModelPickerView.ButtonName]?
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+
+    func modelName(_ id: String) -> ModelPickerView.ButtonName? {
+        // Asked first, so whoever draws the name hears of a new list.
+        let models = models
+        if let modelNames { return modelNames[id] }
+        let names = ModelPickerView.buttonNames(models)
+        modelNames = names
+        return names[id]
+    }
     /// Chats compacting right now, open here or not; see
     /// `CompactionHeal.note(_:_:in:)`. No view reads it.
     @ObservationIgnored private var compactingIds: Set<String> = []
@@ -212,7 +233,7 @@ final class AppModel {
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
     /// Bumped when a chat's New Replies dots go back to the list, which
-    /// then scrolls to New Replies (ThreadsView.repliesAnchor).
+    /// then scrolls to the first chat that waits or has a new reply.
     var revealRepliesTick = 0
     /// What a shortcut (Siri, the Action Button) asked for; ThreadsView
     /// opens the page and hands the composer its part (AlmaIntents.swift).
@@ -1355,7 +1376,10 @@ final class AppModel {
     private var macShowLeadChildrenInUnreadKey: String? { pairing.map { "threads.macShowLeadChildrenInUnread.\($0.id)" } }
 
     private func adoptSettings(_ s: AppSettings) {
-        settings = s
+        foldingSaved = s.folding
+        var shown = s
+        shown.folding = foldingShown
+        settings = shown
         settingsFresh = true
         if let key = macProjectOrderKey { UserDefaults.standard.set(s.projectOrder, forKey: key) }
         if let key = macProjectThreadSortKey { UserDefaults.standard.set(s.projectThreadSort.rawValue, forKey: key) }
@@ -1490,6 +1514,34 @@ final class AppModel {
     }
     @ObservationIgnored private var backgroundModelEdits = 0
     @ObservationIgnored private var backgroundModelSave: Task<Void, Never>?
+
+    /// Settings → Tool calls and Fold thinking (Chat/ActivityFolding.swift),
+    /// sent one after another. False: the computer didn't take it, and the
+    /// row is back to what the computer last said.
+    func setFolding(_ change: ActivityFolding.Change) async -> Bool {
+        let id = UUID(), before = foldingSave, api = api
+        foldingPending.append((id, change, api))
+        settings.folding = foldingShown
+        let save = Task {
+            await before?.value
+            let updated = self.api === api ? try? await api?.setFolding(change) : nil
+            foldingPending.removeAll { $0.id == id }
+            // Another computer's settings may be on screen by now.
+            if self.api === api {
+                if let updated { adoptSettings(updated) } else { settings.folding = foldingShown }
+            }
+            return updated != nil
+        }
+        foldingSave = save
+        return await save.value
+    }
+    /// What the computer last said, and the changes on their way to it.
+    @ObservationIgnored private var foldingSaved = ActivityFolding()
+    @ObservationIgnored private var foldingPending: [(id: UUID, change: ActivityFolding.Change, api: AlmaAPI?)] = []
+    @ObservationIgnored private var foldingSave: Task<Bool, Never>?
+    private var foldingShown: ActivityFolding {
+        foldingPending.reduce(into: foldingSaved) { if $1.api === api { $0.apply($1.change) } }
+    }
 
     private func saveUISwitch(_ key: String, _ on: Bool) {
         settingsFresh = true
@@ -2828,8 +2880,13 @@ extension AppModel {
         unseenReplies = unseen
     }
 
+    func devSeedApprovals(_ threadIds: [String]) {
+        pendingApprovals = threadIds.compactMap { PendingApproval(["requestId": .string("dev-\($0)"), "threadId": .string($0), "title": "Run a command"]) }
+    }
+
     func devSeedSettings(_ json: JSONValue) {
         settings = AppSettings(json)
+        foldingSaved = settings.folding
     }
 
     func devSeedPending(approvals: [PendingApproval] = [], questions: [PendingQuestion] = []) {

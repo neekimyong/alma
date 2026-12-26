@@ -681,11 +681,11 @@ const LeadSkill = "---\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
 	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
-	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
-	"| `alma lead send #n [--effort E] \"<text>\"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |\n" +
-	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
+	"| `alma lead wait [<n> …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
+	"| `alma lead send <n> [--effort E] \"<text>\"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |\n" +
+	"| `alma lead read <n> [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
 	"| `alma lead status` | Every thread and its state. |\n" +
-	"| `alma lead archive #n` | Hide a thread that is finished with. |\n" +
+	"| `alma lead archive <n>` | Hide a thread that is finished with. |\n" +
 	"| `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |\n" +
 	"| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] \"<what to do next>\"` | Continue this conversation in another agent: it starts with a summary of this one. |\n" +
 	"| `alma herdr computers --workspaces` | Every computer, this one too: online or not, and its workspaces — for `--computer` (or `--computer auto`). |\n" +
@@ -740,8 +740,8 @@ const LeadSkill = "---\n" +
 	"   give Bash `timeout: 600000` for `alma lead wait`; or end your turn —\n" +
 	"   threads that stop are reported to you in a `<lead-report>` message.\n" +
 	"4. **Check, don't trust.** A report says what the thread ran and what that\n" +
-	"   showed. Read it against the brief (`alma lead read #n` when it is thin);\n" +
-	"   send the thread back (`alma lead send #n`) when the evidence is missing,\n" +
+	"   showed. Read it against the brief (`alma lead read <n>` when it is thin);\n" +
+	"   send the thread back (`alma lead send <n>`) when the evidence is missing,\n" +
 	"   does not cover the brief, or does not hold up.\n" +
 	"5. **Tell the user in one digest** of all the threads, complete on its own,\n" +
 	"   in place of your last one — not a message per thread. Group it by who has\n" +
@@ -808,6 +808,7 @@ const LegionSkill = "---\n" +
 	"| `alma legion take <callsign> DIR --tests 38/38` | An area changed and its tests pass. |\n" +
 	"| `alma legion report <callsign> \"<line>\" [--dir DIR --progress 0.5]` | Progress worth telling. |\n" +
 	"| `alma legion ask <callsign\\|me> \"<question>\" --option \"<a>\" …` | A question only the user can answer; the answer comes back as a message. |\n" +
+	"| `alma legion answered <id> \"<their answer>\"` | The user answered that question in the conversation: close it, or it goes on asking them. |\n" +
 	"| `alma legion lesson <callsign> \"<text>\"` | A rework, and what the unit should do differently from now on. |\n" +
 	"| `alma legion watch` | The operation as it stands. |\n" +
 	"| `alma legion debrief [--rework CALLSIGN --why \"<lesson>\"] [--signoff] [--end \"<why>\" [--lost]]` | Run the objectives. All green ends it as won and updates ranks. `--end` stops it by hand (neither won nor lost); `--end … --lost` records a defeat. |\n" +
@@ -826,7 +827,7 @@ const LegionSkill = "---\n" +
 	"3. If a command answers that the squad is paused or the briefing is not\n" +
 	"   confirmed, wait for the message that lifts it; start nobody meanwhile.\n" +
 	"4. When the work is in, `alma legion debrief`. Send each failure back to its\n" +
-	"   owner with `alma lead send #n` and record it (`alma legion lesson`), then\n" +
+	"   owner with `alma lead send <n>` and record it (`alma legion lesson`), then\n" +
 	"   debrief again. If the task cannot be done, `--end \"<why>\" --lost`; if the user\n" +
 	"   calls it off or the plan changed, `--end \"<why>\"` alone.\n" +
 	"5. Tell the user the result in two or three lines: won or lost, who did what,\n" +

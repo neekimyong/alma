@@ -267,8 +267,8 @@ export interface AppSettings {
             llmMergeLow: number; // Layer 3 lower cosine bound (0-1)
             llmEnabled: boolean; // run Layer 3 LLM merge
             llmBatchSize: number; // max cluster size sent to LLM per call
-            // Cross userId namespaces when collapsing exact-content duplicates.
-            // Default true; turn off in shared multi-user setups.
+            // Collapse exact-content duplicates across userId namespaces: into the
+            // owner's copy, or one person's accounts. Default true.
             dedupAcrossUserIds: boolean;
         };
     };
@@ -293,6 +293,7 @@ export interface AppSettings {
     // mode 'original' (default) is off: no requests at all.
     liveTranslation?: {
         mode?: 'original' | 'translation' | 'bilingual';
+        emphasis?: 'original' | 'translation'; // bilingual: the one that stands out (default 'original'); the other is faded
         source?: string; // 'auto' (default) or a language code: only blocks detected in it are translated
         target?: string; // 'zh-Hans' (default), 'zh-Hant', 'ja', 'ko', 'en', …
         model?: string; // providerId:modelId; empty = the tool model

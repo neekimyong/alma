@@ -26,6 +26,7 @@ import './ws-proxy-patch';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { withModelExtraBody, withModelHeaders } from './model-overrides';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
+import { wrapFetchWithRefusedParams } from './refusedParamsFallback';
 import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
@@ -213,7 +214,7 @@ import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } fr
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
-import { memoryPlatformForId } from './channels/memory-platform';
+import { isMemoryGuest, linkedUserIds, memoryPlatformForId, ownerUserIds } from './channels/memory-platform';
 import * as sherpaTts from './tts/sherpa/engine';
 import { testSpeechInput, transcribeCloud, type SpeechProviderSettings } from './speech';
 import { initSpeechStyleClerk } from './speech/style';
@@ -612,7 +613,7 @@ import { NotifyingMap, logPluginGate, pluginsInTurn } from './go-turn-entry';
 import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-prepare';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
-import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
+import { autoSkills, gateSkillTool, searchableBuiltins } from './turn-skill-gate';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
 import { formatMcpMemories, mcpMemorySearch, mcpMemoryServer, threadProjectFolder } from './mcpMemory';
@@ -779,6 +780,7 @@ import {
     materializeAttachment,
     missingAttachmentNote,
     savedAttachmentNote,
+    sentFileNote,
 } from './services/attachmentFiles';
 import {
     addAttachmentPathNotes,
@@ -1067,7 +1069,6 @@ function unknownBrowserEnvError(env: string | undefined): string | null {
 }
 
 const AUTO_TOOL_SELECTION = '__auto__';
-const AUTO_SKILL_SELECTION = '__auto_skill__';
 
 // Official mobile relay + the community web app that signs users in and mints
 // relay tokens (see relay-server/README.md, "Community-account gate").
@@ -10656,7 +10657,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     return res.status(403).json({ error: 'forbidden path' });
                 }
                 if (!fs.existsSync(resolved)) return res.status(404).json({ error: 'not found' });
-                res.sendFile(resolved);
+                res.sendFile(resolved, { dotfiles: 'allow' });
             } catch (err: unknown) {
                 res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
             }
@@ -14117,7 +14118,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: withResponsesMessageType(openaiNetworkFetch),
+                    fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
                 });
                 // Use Responses API for gpt-5* models, Chat Completions API for others
                 if (openaiRequiresResponsesApi) {
@@ -14458,7 +14459,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: withResponsesMessageType(modelFetch),
+                        fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, modelFetch)),
                         headers: customHeadersObj,
                     });
                     model = openai.responses(modelId);
@@ -14496,7 +14497,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         name: provider.name,
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)),
+                        fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, customFetch))),
                         headers: customHeadersObj,
                         includeUsage: true,
                     });
@@ -14791,6 +14792,21 @@ Write it in the same language as the user's message (or the agent's reply if the
                         if (fileUrl && !fileUrl.startsWith('data:')) {
                             const inlined = await this.inlineLocalFileUrl(fileUrl, part.mediaType);
                             if (inlined) {
+                                // A model turn takes pictures only: a video the
+                                // agent sent goes as its path, not as 60 MB of
+                                // base64 in every request (postmortem 604).
+                                const sent = part.mediaType && !part.mediaType.startsWith('image/') ? decodeDataUrl(inlined)?.data : undefined;
+                                if (sent?.length) {
+                                    const filename = (part as { filename?: string }).filename;
+                                    let saved: string | undefined;
+                                    try {
+                                        saved = await materializeAttachment(this.attachmentsDir, sent, filename, part.mediaType);
+                                    } catch (e) {
+                                        console.error("[processFilePartsToText] Failed to save the assistant's file for tools:", e);
+                                    }
+                                    content.push({ type: 'text', text: sentFileNote(filename, part.mediaType, sent.length, saved) });
+                                    continue;
+                                }
                                 const semi = inlined.indexOf(';');
                                 const inlinedType = semi > 5 ? inlined.slice(5, semi) : part.mediaType;
                                 content.push({ ...part, mediaType: inlinedType, data: inlined } as typeof part);
@@ -26428,38 +26444,15 @@ Output ONLY the folder name, nothing else.`,
         }
     }
 
-    // Get memory settings from app settings
-    /**
-     * Resolve all platform:userId aliases for the same person by scanning people profiles.
-     * E.g. if someone.md has telegram_id:12345 and discord_id:67890,
-     * given "telegram:12345" returns ["telegram:12345", "discord:67890"].
-     */
-    private resolveLinkedUserIds(primaryUserId: string): string[] {
+    private telegramOwnerId(): string | number | undefined {
         try {
-            const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
-            if (!fs.existsSync(peopleDir)) return [primaryUserId];
-            const files = fs.readdirSync(peopleDir).filter(f => f.endsWith('.md'));
-            for (const file of files) {
-                const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8');
-                // Parse YAML frontmatter
-                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-                if (!fmMatch) continue;
-                const fm = fmMatch[1];
-                const telegramMatch = fm.match(/telegram_id:\s*"?(\d+)"?/);
-                const discordMatch = fm.match(/discord_id:\s*"?(\d+)"?/);
-                const ids: string[] = [];
-                if (telegramMatch) ids.push(`telegram:${telegramMatch[1]}`);
-                if (discordMatch) ids.push(`discord:${discordMatch[1]}`);
-                if (ids.includes(primaryUserId) && ids.length > 1) {
-                    return ids;
-                }
-            }
+            return JSON.parse(databaseService.getSettings()?.settingsData ?? '{}')?.telegram?.ownerId;
         } catch {
-            /* ignore */
+            return undefined;
         }
-        return [primaryUserId];
     }
 
+    // Get memory settings from app settings
     private getMemorySettings(): {
         enabled: boolean;
         autoSummarize: boolean;
@@ -26706,7 +26699,7 @@ English only. Match the storage format. No quotes around output.`,
             }
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
-            const linkedIds = userId ? this.resolveLinkedUserIds(userId) : undefined;
+            const linkedIds = userId ? linkedUserIds(userId) : undefined;
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
@@ -27415,16 +27408,18 @@ Do NOT include any explanation, just output the title directly.${
         // Format: "platform:userId" (e.g. "telegram:12345") to avoid cross-platform ID collisions
         let memoryUserId: string | undefined;
         let memoryPlatform: string | undefined;
+        let memoryChatId = '';
         // Get platform + userId from channel mapping
         try {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
                 // An attached (/continue) chat follows a desktop thread: its memories stay the app's.
                 const row = sqlite
-                    .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
-                    .get(threadId) as { platform: string; external_user_id: string } | undefined;
+                    .prepare('SELECT platform, external_user_id, external_chat_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
+                    .get(threadId) as { platform: string; external_user_id: string; external_chat_id: string } | undefined;
                 if (row) {
                     memoryPlatform = row.platform;
+                    memoryChatId = row.external_chat_id;
                     memoryUserId = `${row.platform}:${row.external_user_id}`;
                 }
             }
@@ -27440,8 +27435,20 @@ Do NOT include any explanation, just output the title directly.${
                 memoryUserId = `${memoryPlatformForId(memoryPlatform, idMatch[1])}:${idMatch[1]}`;
             }
         }
-        const memoryLinkedIds = memoryUserId ? this.resolveLinkedUserIds(memoryUserId) : undefined;
+        const memoryLinkedIds = memoryUserId ? linkedUserIds(memoryUserId) : undefined;
+        // Whether someone else than the owner speaks in these turns: the owner's memories are not theirs to delete.
+        let memoryGuest = false;
         if (memoryUserId) {
+            const said = messages
+                .slice(-4)
+                .filter(m => m.role === 'user')
+                .map(m => this.extractTextFromUIMessage(m));
+            const users = said.flatMap(t => [...t.matchAll(/\[id:(\d+)\]/g)].map(m => `${memoryPlatformForId(memoryPlatform, m[1])}:${m[1]}`));
+            memoryGuest = isMemoryGuest(
+                [memoryUserId, ...users],
+                ownerUserIds(this.telegramOwnerId()),
+                memoryChatId.startsWith('-') || said.some(t => t.startsWith('[From: '))
+            );
             console.log(
                 `[Memory] Using userId namespace: ${memoryUserId}${memoryLinkedIds && memoryLinkedIds.length > 1 ? ` (linked: ${memoryLinkedIds.join(', ')})` : ''}`
             );
@@ -27570,6 +27577,7 @@ Do NOT include any explanation, just output the title directly.${
                         limit: 10,
                         threshold: 0, // Get top candidates regardless of score
                         userIds: memoryLinkedIds,
+                        ownOnly: memoryGuest,
                     });
 
                     if (candidates.length === 0) {
@@ -27706,7 +27714,7 @@ Be precise - only select memories that truly match what the user wants to delete
             }
 
             // Cleanup outdated temporary memories based on conversation context
-            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories, memoryLinkedIds);
+            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories, memoryLinkedIds, memoryGuest);
         } catch (error) {
             console.error('[Memory] Error summarizing and storing memories:', error);
         }
@@ -27722,7 +27730,8 @@ Be precise - only select memories that truly match what the user wants to delete
         aiModel: LanguageModel,
         embeddingProvider: EmbeddingProvider,
         deletedMemories: Array<{ id: string; content: string }>,
-        memoryLinkedIds?: string[]
+        memoryLinkedIds?: string[],
+        memoryGuest = false
     ): Promise<void> {
         try {
             // Generate embedding for the conversation to find related temporary memories
@@ -27733,6 +27742,7 @@ Be precise - only select memories that truly match what the user wants to delete
                 limit: 20,
                 threshold: 0.3, // Lower threshold to catch potentially related memories
                 userIds: memoryLinkedIds,
+                ownOnly: memoryGuest,
             });
 
             // Filter to only temporary memories
@@ -29078,8 +29088,7 @@ ${memoryList}`;
                 // Use default if parsing fails
             }
         }
-        let useAutoSkillSelection =
-            threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
+        let useAutoSkillSelection = autoSkills(threadSkillIds, defaultSkillSelection);
 
         // Disable auto tool/skill analysis for cron threads to prevent token explosion
         if (threadForAnalysis && isCronThread(threadForAnalysis)) {
@@ -29595,7 +29604,7 @@ ${memoryList}`;
         // objects mentioned) stays out of the system prompt, which is in front
         // of the whole history: once blocks of the dynamic context (turnContext.ts).
         const onceContext: string[] = [];
-        // Today's time clues: dynamic context, after the channel's (turn-guide.ts).
+        // Today's time clues (turn-guide.ts): a once block, before the references.
         let turnClues = '';
         const turnGuide = async (framed?: { result?: { prompt: string; clues?: string }; fallback?: string }) => {
             const guide = await buildTurnGuide(guideRequest(), framed);
@@ -29699,7 +29708,11 @@ ${memoryList}`;
         // the on-demand group/channel directories in the dynamic context.
         const channelParts = await buildTurnChannel(opts?.source, goPrompt?.channel);
         systemPrompt += channelParts.system;
-        dynamicContext += channelParts.dynamic + turnClues;
+        dynamicContext += channelParts.dynamic;
+        // Said once, until they change: in the dynamic context every message of
+        // the user carried them again (postmortem 613; Go's ComposeHead).
+        turnClues = turnClues.trim();
+        if (turnClues) onceContext.push(`<time_clues>\n${turnClues}\n</time_clues>`);
 
         // References (双链): compact cards for every @-mentioned object on the
         // active path, plus the project's pinned references (workspace-level

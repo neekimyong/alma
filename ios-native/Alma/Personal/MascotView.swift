@@ -412,6 +412,7 @@ struct MascotBadge: View {
     /// A double tap on her ("拍一拍"): she reacts, and this runs.
     var onPat: (() -> Void)?
     @AppEnvironment private var app
+    @Environment(\.faceDisc) private var disc
     @PlainEffects private var plain
     @State private var mood: MascotMood = .idle
     private var vitals: AlmaVitalsModel { .shared }
@@ -443,7 +444,7 @@ struct MascotBadge: View {
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)
-            .background(Theme.Personal.mascotDisc)
+            .background(disc)
             .clipShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(tag)
@@ -472,7 +473,7 @@ struct MascotBadge: View {
             // What you just said: praise makes her shy, a snap makes her cross.
             linger = nil
             guard let model, model.sendTick > 0,
-                  let text = model.messages.last(where: { $0.role == .user && !$0.isRecoveryInjected })?.plainText,
+                  let text = model.messages.last(where: { $0.role == .user && !$0.isRecoveryInjected && RelayNote.of($0) == nil })?.plainText,
                   let f = MascotCue.feeling(in: text) else { return }
             show(f == .happy ? .shy : f, for: 2.6)
         }

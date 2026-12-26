@@ -1689,7 +1689,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -7674,6 +7674,7 @@ The commander, during an operation (this conversation's; --op ID for another):
   take <callsign> [DIR] [--tests 38/38]   an area changed and its tests pass
   report [callsign] "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]   (members may omit callsign in their own session)
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
+  answered <id> "<their answer>"     the user answered it in the conversation: close the question
   lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
   watch                              the operation as it stands (shows each member's resolved @base)
   pause | resume                     hold the squad, or let it go on
@@ -7963,7 +7964,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             const o = await call('POST', '/api/legion/spawn', { ...r, callsign, text, title });
-            console.log(json ? JSON.stringify(o, null, 2) : `${cap(o.callsign)} started as #${o.n} (${o.ref}). Send it more with \`alma lead send #${o.n} "<text>"\`.`);
+            console.log(json ? JSON.stringify(o, null, 2) : `${cap(o.callsign)} started as #${o.n} (${o.ref}). Send it more with \`alma lead send ${o.n} "<text>"\`.`);
             return;
         }
         if (sub === 'scout') {
@@ -8062,7 +8063,7 @@ Without --squad: the squad of the project this folder is in.`;
             for (const t of plan?.rounds?.[o.round - 1]?.tasks ?? []) if (t && typeof t.brief === 'string' && t.brief.trim()) briefs.set(String(t.callsign).toLowerCase(), t.brief.trim());
             let failed = 0;
             for (const t of o.tasks) {
-                const text = briefs.get(String(t.callsign).toLowerCase()) ?? t.what;
+                const text = briefs.get(String(t.callsign).toLowerCase()) ?? (t.brief || t.what);
                 try {
                     const m = await call('POST', '/api/legion/spawn', { ...r, callsign: t.callsign, text }, true);
                     console.log(`  ${cap(t.callsign).padEnd(10)} started as #${m.n} — ${t.what}${t.area ? ` (${t.area})` : ''}`);
@@ -8112,7 +8113,18 @@ Without --squad: the squad of the project this folder is in.`;
             const options = flags('--option');
             const r = opRef();
             const o = await call('POST', '/api/legion/ask', { ...r, callsign, text: textArg(), options });
-            console.log(json ? JSON.stringify(o, null, 2) : 'Asked. The answer comes back to you as a message; keep the rest moving.');
+            console.log(json ? JSON.stringify(o, null, 2) : `Asked (${o.ask}). The answer comes back to you as a message; keep the rest moving. If the user answers in this conversation instead, close it: alma legion answered ${o.ask} "<their answer>"`);
+            return;
+        }
+        if (sub === 'answered') {
+            const ask = rest.shift();
+            if (!ask) {
+                console.error('Usage: alma legion answered <id> "<their answer>"');
+                process.exit(1);
+            }
+            const r = opRef();
+            const v = await call('POST', '/api/legion/answered', { ...r, ask, text: textArg() });
+            console.log(json ? JSON.stringify(v, null, 2) : 'Closed.');
             return;
         }
         if (sub === 'lesson') {
@@ -8204,7 +8216,7 @@ Without --squad: the squad of the project this folder is in.`;
   handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
-<thread> is #n, or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
+<thread> is its number (2, or "#2" in quotes: a shell drops a bare #2), or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
 --lead <ref> names the lead when this is not run in it.`;
         if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
             console.log(usage);
@@ -9401,6 +9413,7 @@ Without --squad: the squad of the project this folder is in.`;
                 title: flag('--title'),
                 // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
                 args: (m => (m ? ['--model', m] : undefined))(flag('--model')),
+                reasoningEffort: flag('--effort') ?? flag('--reasoning-effort'),
                 // The conversation handing it over: the personal agent's tasks are followed until they're over.
                 thread_id: process.env.ALMA_THREAD_ID || undefined,
                 // The turn handing it over: the files the user sent with it go into the task.
@@ -9416,11 +9429,11 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] ["<task>"]');
                 process.exit(1);
             }
-            if (sub === 'send' && body.args) {
-                console.error('--model is for alma herdr new: a chat that is already open keeps its model (switch it there with /model).');
+            if (sub === 'send' && (body.args || body.reasoningEffort)) {
+                console.error(`${body.args ? '--model' : '--effort'} is for alma herdr new: a chat that is already open keeps its model and effort (switch them there with /model).`);
                 process.exit(1);
             }
             // `new` with no task just opens the workspace/chat, its agent waiting.

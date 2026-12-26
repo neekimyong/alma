@@ -240,8 +240,8 @@ func hdsActivePane(sel hdsSel, route string) string {
 // hdsProjectOf is the workspace the sidebar shows, nil for all: one
 // closed since shows everything again.
 func (a *App) hdsProjectOf(sel hdsSel) *herdr.Workspace {
-	if sel.Host == nil || sel.Store == nil {
-		return nil
+	if sel.Host == nil || sel.Store == nil || a.hdsTreeOn() {
+		return nil // folders show every workspace
 	}
 	id := a.hdsProject(sel.Host.ID)
 	if id == "" {
@@ -759,25 +759,19 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 				sel.Activity.MarkAllSeen(ids)
 			}
 		}
-		// The note about moving into Herdr Core, back after it was closed
-		// while the old herdr still holds chats (X: @Orz_C).
-		if sel.Host != nil && sel.Store != nil && s.hdsMigrateClosed(sel.Host.ID) && sel.State.Migration.CanStart() {
-			if hdsPopItem(c, p, "migrate", hdsILayers, i18n.T("herdr.migrate.start", "Move to Herdr Core"), p.Foreground, false).Clicked() && s.moreMenu {
+		a.hdsMoveAllItems(c, p, sel)
+		if !a.hdsTreeOn() { // folders are the grouping
+			group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
+			if s.byWorkspace {
+				group = i18n.T("herdr.sidebar.groupByStatus", "Group by status")
+			}
+			if hdsPopItem(c, p, "grouping", hdsILayers, group, p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
-				s.migrateClosed[sel.Host.ID] = false
-				artPrefSet("alma.herdr.migrateClosed."+sel.Host.ID, "")
+				s.byWorkspace = !s.byWorkspace
+				hdsPrefFlag("alma.herdr.groupByWorkspace", s.byWorkspace)
 			}
 		}
-		group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
-		if s.byWorkspace {
-			group = i18n.T("herdr.sidebar.groupByStatus", "Group by status")
-		}
-		if hdsPopItem(c, p, "grouping", hdsILayers, group, p.Foreground, false).Clicked() && s.moreMenu {
-			s.moreMenu = false
-			s.byWorkspace = !s.byWorkspace
-			hdsPrefFlag("alma.herdr.groupByWorkspace", s.byWorkspace)
-		}
-		if len(sel.State.Snapshot.Workspaces) > 1 {
+		if len(sel.State.Snapshot.Workspaces) > 1 || a.hdsTreeOn() {
 			hdsPopSep(c, p)
 			a.hdsWsStyleItems(c, p)
 			hdsPopSep(c, p)
@@ -1210,7 +1204,8 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		shown = s.lists.shown.of(list, activeTab)
 	}
 
-	if len(snap.Workspaces) > 1 {
+	tree := a.hdsTreeOn()
+	if len(snap.Workspaces) > 1 && !tree {
 		hdsWorkspaceBarHead(c, p)
 		a.hdsWorkspaces(c, p, sel, pid)
 	}
@@ -1248,7 +1243,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			a.hdsLaterSection(c, p, sel, laterRows, laterMap, project == nil, activeTab, nowMs)
 		}
 		return
-	case len(list) == 0 && s.byWorkspace && project == nil && hdsAnyEmptySpace(snap):
+	case len(list) == 0 && (s.byWorkspace || tree) && project == nil && hdsAnyEmptySpace(snap):
 		// Every workspace's last tab is closed: their names are the list.
 	case len(list) == 0:
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.nothingHere", "No conversations here yet"), "", false, nil)
@@ -1257,11 +1252,15 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute)
 	// Only a header with nothing above it sits close to the top.
 	first := len(urgent) == 0 && len(pinned) == 0 && len(snoozed) == 0 && len(snap.Workspaces) <= 1
-	if s.byWorkspace {
+	if s.byWorkspace || tree {
 		if len(snoozed) > 0 {
 			a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, nowMs)
 		}
-		a.hdsSpaces(c, p, sel, project, shown, activeTab, first, nowMs)
+		if tree {
+			a.hdsTree(c, p, sel, shown, activeTab, nowMs)
+		} else {
+			a.hdsSpaces(c, p, sel, project, shown, activeTab, first, nowMs)
+		}
 		if len(laterRows) > 0 {
 			a.hdsLaterSection(c, p, sel, laterRows, laterMap, project == nil, activeTab, nowMs)
 		}
@@ -2313,7 +2312,7 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 			pn := cv.Pane
 			m.permPane = &pn
 		}
-		if herdr.CanMoveToTui(sel.State.Snapshot, cv.Pane.ID) {
+		if herdr.CanMoveToTui(sel.State, cv.Pane.ID) {
 			m.moveTui = cv.Pane.ID
 		}
 		if cv.Pane.ID != "" && cv.Pane.IsSnoozed(now) {

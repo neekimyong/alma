@@ -165,6 +165,9 @@ func TestReportAndContext(t *testing.T) {
 	for _, x := range []struct{ in, want string }{
 		{c, "one digest of all the threads"}, {c, "- Needs you:"}, {c, "- Finished:"}, {c, "- Running:"},
 		{c, "what was run and what that showed"},
+		// More work has to be worth it to the user, and stopping drops nothing they asked for (Been).
+		{c, "hold it against the goal and the user's latest instructions"},
+		{c, "never drops something the user asked for"},
 		{r, "without saying what it ran and what that showed goes back"},
 		{b, "what you checked, as each command or step you ran and what it showed"},
 		{b, "its options and what each one leads to"},
@@ -222,6 +225,8 @@ type fake struct {
 	computersFn  func() []ComputerState
 	nextID       int
 	leadBusy     bool
+	leadErr      error
+	orders       string
 	summarizeFn  func(context.Context, string) (string, error)
 }
 
@@ -292,6 +297,9 @@ func (f *fake) LeadTurn(_ context.Context, id, text string) (string, error) {
 	defer f.mu.Unlock()
 	if f.leadBusy {
 		return "busy", nil
+	}
+	if f.leadErr != nil {
+		return "", f.leadErr
 	}
 	f.leadTurns = append(f.leadTurns, sentAlma{threadID: id, text: text})
 	return "started", nil
@@ -2185,5 +2193,24 @@ func TestDisconnectedPaneIsNotNeedsYou(t *testing.T) {
 	ask := &Pane{Agent: "codex", AgentStatus: "blocked", BlockedKind: "permission"}
 	if got := herdrState(&herdrPane{agent: ask.Agent, status: ask.threadStatus()}, true, false); got != "needs_you" {
 		t.Fatalf("a permission prompt: %q, want needs_you", got)
+	}
+}
+
+// A shell script reads an unquoted #2 as a comment, so the command went out
+// with no thread at all (Discord: Been).
+func TestCommandsNameThreadsWithoutAHash(t *testing.T) {
+	reply := "ok"
+	r := reportText([]reportItem{{n: 2, title: "Tests", agent: "codex", state: "done", lastReply: &reply}}, 0)
+	if !strings.Contains(r, "`alma lead read <n>`") || !strings.Contains(r, "`alma lead send <n>`") {
+		t.Errorf("the report no longer names the commands: %s", r)
+	}
+	for _, f := range []string{"core.go", "pull.go", "../legion/core.go", "../legion/ops.go", "../herdr/skillinstall.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := regexp.MustCompile(`alma lead \w+ \[?#.{0,20}`).Find(b); m != nil {
+			t.Errorf("%s: %s", f, m)
+		}
 	}
 }
