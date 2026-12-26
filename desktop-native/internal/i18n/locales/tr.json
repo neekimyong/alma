@@ -523,7 +523,8 @@
       "statusCompletedNoOutput": "Görev metin çıktısı olmadan tamamlandı",
       "statusFailedNoDetail": "Görev hata ayrıntısı olmadan başarısız oldu",
       "statusNotFound": "Görev bulunamadı — temizlenmiş olabilir",
-      "statusStillRunning": "Görev hâlâ çalışıyor"
+      "statusStillRunning": "Görev hâlâ çalışıyor",
+      "noOutputYet": "Henüz bir şey yazılmadı"
     },
     "todo": {
       "progress": "{{completed}} / {{total}} görev tamamlandı",
@@ -1615,7 +1616,20 @@
       "updateAgent": "Güncelle",
       "updateAgents": "Tümünü güncelle",
       "agentQueued": "Bekliyor",
-      "agentUpdating": "Güncelleniyor"
+      "agentUpdating": "Güncelleniyor",
+      "accountDir": "Klasör",
+      "accountFolder": "Bu klasör kullanılamıyor. Bu hesaba özel bir klasörün tam yolunu verin.",
+      "accountNamePlaceholder": "İş",
+      "accountSignsIn": "İlk sohbetiyle oturum açar",
+      "accountTaken": "Bu klasör zaten başka bir hesabın.",
+      "accountsFound": "Bu bilgisayarda zaten oturum açılmış",
+      "addAccount": "Hesap ekle…",
+      "addAccountTitle": "Hesap ekle",
+      "agentAccounts": "Ajan hesapları",
+      "removeAccount": "Hesabı kaldır",
+      "removeAccountDescription": "Klasörü, oturumu ve sohbetleriyle birlikte bilgisayarda kalır.",
+      "removeAccountTitle": "{{name}} kaldırılsın mı?",
+      "renameAccount": "Hesabı yeniden adlandır"
     },
     "toolModel": {
       "title": "Araç Modeli",
@@ -1658,7 +1672,8 @@
       "thinkingLeast": "En Az",
       "thinkingMedium": "Orta",
       "thinkingHigh": "Yüksek",
-      "thinkingModel": "Model varsayılanı"
+      "thinkingModel": "Model varsayılanı",
+      "automatic": "Otomatik seç"
     },
     "visionModel": {
       "title": "Görsel Modeli",
@@ -4262,7 +4277,9 @@
       "userPlaceholder": "İsimleri, nasıl hitap edilecekleri… Boşsa: kendi profiliniz.",
       "msgSavedUser": "USER.md kaydedildi",
       "avatarPicture": "Resim",
-      "pictureUnreadable": "Bu resim okunamıyor. PNG, JPEG, WebP veya GIF kullanın."
+      "pictureUnreadable": "Bu resim okunamıyor. PNG, JPEG, WebP veya GIF kullanın.",
+      "tryAgain": "Tekrar deneyin",
+      "unanswered": "Alma’nın sunucusu şu anda botlar ve odalar için yanıt vermiyor. Alma’yı yeniden başlatın; işe yaramazsa en yeni sürümü yeniden kurun."
     }
   },
   "main": {
@@ -6951,7 +6968,8 @@
       "later": "Sonra",
       "queuePill": "{{blocked}} sizi bekliyor, {{done}} bitti",
       "mutedMark": "Sessize alındı",
-      "asleep": "Uyuyor"
+      "asleep": "Uyuyor",
+      "wsStyleTree": "Ağaç"
     },
     "scrub": {
       "label": "Zaman ve projeye göre atla",
@@ -7004,7 +7022,16 @@
     "moveToTui": {
       "done": "Herdr TUI'na taşındı",
       "failed": "Herdr TUI'na taşınamadı: {{error}}",
-      "stayed": "Herdr Core'da kaldı: {{why}}"
+      "stayed": "Herdr Core'da kaldı: {{why}}",
+      "askTitle_one": "{{count}} sohbeti herdr TUI’ye taşıyayım mı?",
+      "askTitle_other": "{{count}} sohbeti herdr TUI’ye taşıyayım mı?",
+      "askWhy": "Her biri konuşmasıyla birlikte orada yeniden açılır. Çalışmakta olanlar Herdr Core’da kalır ve bölünmüş bölmeler ayrı sekmeler olarak geri gelir.",
+      "error": "herdr TUI’ye taşınamadı",
+      "left": "{{count}} tanesi Herdr Core’da kaldı:",
+      "menu": "Tümünü herdr TUI’ye taşı…",
+      "moved": "{{count}} tanesi herdr TUI’ye taşındı",
+      "moving": "herdr TUI’ye taşınıyor… {{done}}/{{total}}",
+      "newOnes": "Yeni çalışma alanları hâlâ Herdr Core’da açılır. Ayarlar → Genel bunu değiştirir."
     },
     "menu": {
       "moveToTui": "Herdr TUI'na taşı",
@@ -7105,6 +7132,17 @@
         "ultra": "Ultra",
         "persistent": "Kalıcı",
         "auto": "Oto"
+      },
+      "accountOf": "Hesap: {{name}}",
+      "accountTitle": "Başlanacak hesap",
+      "defaultAccount": "Varsayılan hesap",
+      "manageAccounts": "Hesapları yönet…",
+      "problem": {
+        "empty": "{{command}} hiçbir model listelemedi",
+        "failed": "{{command}} başarısız oldu",
+        "failedWith": "{{command}} başarısız oldu: {{detail}}",
+        "missing": "{{name}} orada kurulu değil",
+        "timeout": "{{command}} çok uzun sürdü"
       }
     },
     "close": {
@@ -7180,7 +7218,16 @@
       "all": "Her sohbet Herdr Core'da",
       "waiting": "{{count}} sohbet Herdr Core'a taşınacak",
       "waitingWhy": "Her biri birkaç dakika boşta kaldığında taşınır.",
-      "stuck": "{{count}} sohbet Herdr Core'a taşınamıyor"
+      "stuck": "{{count}} sohbet Herdr Core'a taşınamıyor",
+      "account": "başka bir hesapta",
+      "askTitle_one": "{{count}} sohbeti Herdr Core’a taşıyayım mı?",
+      "askTitle_other": "{{count}} sohbeti Herdr Core’a taşıyayım mı?",
+      "askWhy": "Herdr TUI’sini terk ederler ve her biri konuşmasıyla birlikte Herdr Core üzerinde yeniden açılır. Bir terminalde, onlara bağlanmak için hc çalıştırın. İstediğiniz zaman geri taşıyabilirsiniz.",
+      "back": "Geri taşı…",
+      "menu": "Tümünü Herdr Core’a taşı…",
+      "ok": "Taşı",
+      "prompt_one": "{{count}} sohbet herdr TUI içinde",
+      "prompt_other": "{{count}} sohbet herdr TUI içinde"
     },
     "empty": {
       "connecting": "Bağlanıyor…",
@@ -7426,7 +7473,8 @@
       "openInEditor": "Düzenleyicide aç",
       "moreFiles": "{{count}} daha fazla",
       "find": "Sohbet içinde ara",
-      "toBottom": "En alta kaydır"
+      "toBottom": "En alta kaydır",
+      "recapAsk": "İlk istek: {{ask}}"
     },
     "composer": {
       "subagents": "Alt ajanslar",
@@ -7839,7 +7887,8 @@
       "tool": "araç modeli",
       "toolAuto": "araç modeli (otomatik seçilen)"
     },
-    "noModel": "Çeviri için model yok: araç modeli ayarlayın"
+    "noModel": "Çeviri için model yok: araç modeli ayarlayın",
+    "emphasis": "Vurgula"
   },
   "imagePreview": {
     "dragToPan": "Kaydırmak için sürükleyin",
@@ -7939,6 +7988,11 @@
       "submit": "Devret",
       "submitting": "Devretiliyor…",
       "noAgents": "Hiçbir ajan yüklü değil"
+    },
+    "note": {
+      "report": "Konuşma raporu",
+      "threads_one": "{{count}} konuşma raporlandı",
+      "threads_other": "{{count}} konuşma raporlandı"
     }
   },
   "legion": {
@@ -8188,7 +8242,10 @@
       "title": "sorar",
       "raise": "Bütçeyi artır",
       "end": "Burada bitir",
-      "onceMore": "Bir kez daha"
+      "onceMore": "Bir kez daha",
+      "close": "Zaten sohbette yanıtlandı",
+      "other": "Diğer…",
+      "own": "Kendi sözlerinizle yanıtlayın…"
     },
     "feed": {
       "more": "{{n}} daha önceki",
@@ -8243,7 +8300,8 @@
       "open": "Savaşın aç",
       "round": "Tur {{n}}/{{of}}",
       "asks": "{{n}} soruyor",
-      "commander": "Komutan"
+      "commander": "Komutan",
+      "member": "{{name}} soruyor"
     },
     "dock": {
       "none": "Bu sohbet bir operasyon içinde değil"
@@ -8260,6 +8318,10 @@
       "pincer": "Alanlara böl, hepsi aynı anda",
       "race": "Aynı görev, en iyisi tutulur",
       "cover": "Her adım kontrol edilmiş"
+    },
+    "note": {
+      "brief": "Operasyon özeti",
+      "update": "Operasyon güncellemesi"
     }
   },
   "bots": {
@@ -8334,5 +8396,12 @@
   "herrd": {
     "remoteScreen": {}
   },
-  "toolGroupSummary.compose": "{{verb}} {{object}}"
+  "toolGroupSummary.compose": "{{verb}} {{object}}",
+  "serverProblem": {
+    "download": "İndir",
+    "missing": "Bir antivirüs programı onu kaldırdı olabilir. Alma’yı kapatın ve en yeni sürümü üzerine kurun.",
+    "missingTitle": "Alma’nın sunucusu eksik",
+    "stale": "Alma’nın sunucusu hâlâ {{version}} sürümünde. Alma’yı kapatın ve en yeni sürümü üzerine kurun.",
+    "staleTitle": "Güncelleme tamamlanmadı"
+  }
 }
